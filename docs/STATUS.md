@@ -135,9 +135,12 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    scene. Found: they are the 3D file blocks `fileloadblocka/b/c.bmd` in
    `scene/option.szs` (textures `F_block_A`, `F_block_01_3`, CMPR 64x64), drawn
    black although CMPR draws correctly elsewhere. Probe: their draws are lit
-   (`lit 1`, one colour channel) and stage 0 is `TEXC x RASC`, so the black is
-   the lighting channel giving zero for them; next: their light objects and
-   channel controls. The **sea speckles**: `seaindirect.bmd`, an indirect
+   (`lit 1`, one colour channel) and stage 0 is `TEXC x RASC`. The lighting is
+   sound: ambient 128 grey, material white (register), light 0 white (the
+   sun, attenuation constant: cosatt and distatt (1, 0, 0)), diffuse clamped,
+   so the lit colour is at least grey. The black comes from the texture term:
+   next, decode `F_block_A` / `F_block_01_3` (CMPR) as the renderer does and
+   compare with the disc's pixels. The **sea speckles**: `seaindirect.bmd`, an indirect
    texture sea (`B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
