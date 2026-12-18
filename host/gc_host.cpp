@@ -1058,10 +1058,10 @@ void dsp_mail_from_cpu(Machine& m, u32 mail) {
         auto reply = [&](u32 jmail, u64 delay) { m.schedule(EV_DSP_MAIL, m.now + delay, jmail); };
         if (j.halt_cmd) { // release halt: render the next sub-frame of the sync frame
             if (!j.frame) return; // before the first sync frame (the audio thread not yet up)
+            // (no voices mixed yet: the output buffers keep what the game put there)
+            reply(0xF355FF00u | (j.sub_frame & 0xFFu), 20000); // the microcode mails 0xFF00 | sub-frame index
             ++j.sub_frame;
             ++j.sub_frames_done;
-            // (no voices mixed yet: the output buffers keep what the game put there)
-            reply(0xF355FF00u, 20000);
             if (j.sub_frame >= j.sub_frames) j.frame = false;
             return;
         }
