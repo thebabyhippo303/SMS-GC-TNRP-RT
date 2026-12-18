@@ -1,4 +1,4 @@
-# Status — 2026-12-18 (first boot: the intro film plays; JAudio handshake)
+# Status — 2026-12-18 (playable on Delfino Airstrip; silent)
 
 ## Done
 
@@ -52,6 +52,26 @@ So the host needs a JAudio microcode handler, keyed by the fingerprint of
 `jdsp[]` at upload, beside the AX one: first acknowledging setup and frame
 requests silently (enough to boot), then decoding and mixing the voices.
 
+## First gameplay (laptop, live play in the Eye of Providence window, quick test, not proof)
+
+Played with keys in the window (computer use, laptop), overlay on, the
+current host and core, Eye of Providence 0.1.2, renderer at 1×:
+
+- Intro film, title screen (30 FPS at 100% speed, ~360% headroom), file
+  select, "Do you want to create a file … in Slot A?" → **"File created."**
+  (memory card), a new game, the opening films, then **Delfino Airstrip in
+  the engine**: Peach's dialogue, then Mario walks and jumps under control,
+  29-31 FPS of 30 at 99-100% speed, 182-262% headroom, CPU thread 38-55%.
+- Fixed on the way (each a loud stop first): ARAM DMA direction (bit 31);
+  GXDrawCubeFace outside Direct GX scopes (Nimbus Lifter `gx_scope_skip`);
+  PI FIFO registers with their halves swapped (the draw-sync thread
+  exited and the OS deadlocked); EFB peeks answered 0 like the Nimbus host.
+- **Gaps seen:** no sound (JAudio voices not mixed); the file-select
+  previews are black squares; the sea on the file-select beach has white
+  speckles (probably an EFB copy or indirect-texture effect); the sun is
+  always "covered" (EFB peek answers 0, no glare); the opening films dip
+  to 81-90% speed (THP decode on the CPU, the first hybrid-core kernel).
+
 ## First boot (laptop, quick tests, not proof)
 
 - **Lift** (gaming desktop, `scripts/make_core.sh`, Nimbus Lifter `b481a6a`,
@@ -79,9 +99,10 @@ requests silently (enough to boot), then decoding and mixing the voices.
 
 ## Next
 
-1. Past the intro film to the title and gameplay; the first loud stop there.
-2. JAudio voice mixing (AFC ADPCM, PCM from ARAM and main RAM, sends,
+1. JAudio voice mixing (AFC ADPCM, PCM from ARAM and main RAM, sends,
    auto-mixer) into the sync frame's output buffers.
+2. The picture gaps above (file-select previews, sea speckles), EFB depth
+   peek through Eye of Providence.
 3. A recorded route that replays exactly; then profile gameplay and start
    the hybrid core (THP decode first).
 
