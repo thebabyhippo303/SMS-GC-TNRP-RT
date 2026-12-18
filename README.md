@@ -18,8 +18,9 @@ whose host, scripts and launcher it starts from.
 
 **Early bring-up, playable.** Mario walks and jumps on Delfino Airstrip at the
 game's 30 FPS, natively, through Eye of Providence; the memory card saves.
-No sound yet, and some picture effects are wrong (docs/STATUS.md). Done so
-far:
+It has sound: the host mixes the game's JAudio voices as its own DSP program
+does (no reverb yet). Some picture effects are still wrong (docs/STATUS.md).
+Done so far:
 
 - Disc intake: `GMSE01` rev 0, `main.dol` SHA-256 `13934c86…9955`; one DOL,
   no REL modules; audio is JAudio on Nintendo EAD's own DSP microcode (not
@@ -55,6 +56,15 @@ far:
 You need your own Super Mario Sunshine disc (USA, revision 0). The disc, the
 lifted C, the compiled core, saves and RAM dumps stay in a private work folder
 next to this checkout (`../work`), never in the tree.
+
+## Changes made to Eye of Providence
+
+Eye of Providence is changed in its own repository and released; this port
+pins the release by SHA-256 in `scripts/build_eop.sh`.
+
+- **0.1.3** (for this game): `sagas_gx_efb_peek_z`, `GXPeekZ` for hosts with
+  no FIFO path. Sunshine reads the depth under the sun every frame to decide
+  its glare; the export answers from the renderer's depth snapshot.
 
 ## License and provenance
 

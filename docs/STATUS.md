@@ -1,4 +1,4 @@
-# Status — 2026-12-18 (playable on Delfino Airstrip; silent)
+# Status — 2026-12-18 (playable on Delfino Airstrip, with sound)
 
 ## Done
 
@@ -52,6 +52,27 @@ So the host needs a JAudio microcode handler, keyed by the fingerprint of
 `jdsp[]` at upload, beside the AX one: first acknowledging setup and frame
 requests silently (enough to boot), then decoding and mixing the voices.
 
+## Sound and the sun (2026-12-18, laptop, quick tests, not proof)
+
+- **JAudio mixer** in the host (`jaudio_voices`, `jaudio_fetch`), written
+  from the game's own DSP program (`docs/JAUDIO-DSP.md`): AFC (high and low
+  quality), PCM16 and PCM8 voices from ARAM with loops and ADPCM history;
+  the 4.12 pitch resampler with the game's 4-tap table; the six sends or
+  the auto-mixer (the game's pan-law table, surround) with volume ramps and
+  the stop ramp; the buses folded to stereo, scaled by the mixer level and
+  written into the sync frame's output buffers. A 16,000-field replay
+  (`SMS_AUDIO_DUMP`): RMS 2,332, no clipping; 1,468 voices ended. The owner
+  listened to a recording and heard the voices. Not yet: reverb (effects
+  lines), oscillator voices, send delays.
+- **EFB depth peek:** `GXPeekZ` reads are answered from Eye of Providence's
+  depth snapshot through `sagas_gx_efb_peek_z`, new in **Eye of Providence
+  0.1.3** (released for this: https://github.com/thebabyhippo303/eye-of-providence/releases/tag/v0.1.3,
+  now pinned in `scripts/build_eop.sh`). In 5,000 fields 7,620 of the
+  sun's depth peeks were answered from the snapshot (846 before the first
+  snapshot answered 0). The answer comes from the GPU, so it is not
+  deterministic: `SMS_EFB_PEEK=0` answers 0 for exact replays. The glare
+  itself is not checked on screen yet.
+
 ## First gameplay (laptop, live play in the Eye of Providence window, quick test, not proof)
 
 Played with keys in the window (computer use, laptop), overlay on, the
@@ -99,20 +120,14 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 
 ## Next
 
-1. JAudio voice mixing (AFC ADPCM, PCM from ARAM and main RAM, sends,
-   auto-mixer) into the sync frame's output buffers. The microcode is
-   being read (`docs/JAUDIO-DSP.md`): command table, sync frame, sub-frames
-   of 80 samples, pitch in 4.12, the buses and their surround matrix, the
-   effects lines, the output stage, the per-voice chain, the resampler,
-   the send kernel and the AFC decode are mapped. First in the mixer: the
-   `done` flag (the only voice result the CPU reads; without it stopped
-   voices are never released), then decode, resample, sends, output.
-2. The picture gaps above (file-select previews, sea speckles), EFB depth
-   peek through Eye of Providence.
+1. The picture gaps above (file-select previews, sea speckles); check the
+   sun glare on screen.
+2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
+   from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
    the hybrid core (THP decode first).
 
 ## Not verified
 
-Gameplay, audio output, saves, controllers, the launcher path, any FPS
+Audio against a real GameCube, gameplay beyond the airstrip, saves, controllers, the launcher path, any FPS
 figure from gameplay.
