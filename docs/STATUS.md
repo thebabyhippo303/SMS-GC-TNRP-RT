@@ -141,14 +141,20 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    the mask between the crest colour (stage 1, map 0) and the water (stage 2,
    map 2). On screen the sea is mostly white with teal specks, as if the mask
    were mostly set. Eye of Providence's compare math is right (G high, R low),
-   Not indirect after all (the draw has no indirect stage). Against the
-   reference (mirror `tools/gc-reference/dolphin_frames.sh`, title to file
-   select) the sea is clear turquoise with soft white crests, and ours white
-   noise with teal specks; the blocks match. The mask's coordinates (texcoord
-   1, a plain vertex attribute, identity matrix, scale = size) span only a few
-   texels, so the noise comes later: next, the colour texgen (texgen 3: type
-   Color0, the lit colour's R and G) into the 32x32 ramp on stage 3, stage by
-   stage against the reference.
+   **Found the layer (2026-12-18 afternoon):** the white is draw `00A65CE0`,
+   the foam `HAYAwave2` (I4 256x256, both map 0 and 1) of `map.bmd` material
+   `_mat1_1`, 11 vertices, three TEV stages: colour `2 x (lit colour + prev x
+   REG1)`, alpha `2 x (lit alpha + tex x tex) x lit alpha`, blend
+   `SRCALPHA / SRCCLR`, z LEQUAL without update. Skipping it shows a proper
+   teal sea; forcing its material alpha to 24 gives the reference's look
+   without the crests. The disc material agrees with what the renderer gets
+   (material colour `ffffffff`, alpha channel unlit, one channel, ambient
+   `80808032`), so by the GX formulas the layer is white: the difference is
+   at run time. Next: what the game's sea code sets on this material or around
+   it (the frame draws a 320x224 RGB565 EFB copy full-screen right after it,
+   then the 1,352-vertex wave mesh), against the reference frame by frame.
+   (The earlier stage analysis of `00880360` was Mario's own shading, not the
+   sea.)
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
