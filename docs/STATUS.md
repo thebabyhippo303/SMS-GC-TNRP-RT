@@ -155,6 +155,13 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    then the 1,352-vertex wave mesh), against the reference frame by frame.
    (The earlier stage analysis of `00880360` was Mario's own shading, not the
    sea.)
+   Right after the foam the frame draws `00C53E00`, a 320x224 RGB565 EFB copy,
+   full-screen (z off, `SRCALPHA / INVSRCALPHA`, colour `C0 + tex x vertex
+   colour`, alpha `A0 + vertex alpha`): its vertex colours arrive as RGBA
+   `ffffff00` (alpha 0) and REG0 is 0, so here it draws nothing; forced to
+   alpha 255 it paints black, so the copy texture is empty in the renderer.
+   Whether the game shows this pass (and with which copy) is the next check,
+   with the foam: the sea's look may be this copy painted over the foam.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
