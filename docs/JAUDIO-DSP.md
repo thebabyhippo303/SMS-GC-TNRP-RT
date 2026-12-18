@@ -58,7 +58,25 @@ Disassembled with `gcdsptool -n -r` (tools/gc-dsp). Addresses are DSP IMEM word 
 - Output: 80 s16 samples per channel per sub-frame; a frame of N sub-frames fills 80 N samples of the left and
   the right buffer (DSPBuf's two halves). After the last sub-frame: 0x05db with AR0 = 0x0029.
 
+## The voice chain (after the source switch; voice record at DMEM 0x0400 = byte offset * 1/2)
+1. Decode the source into 0x0580 (AFC: 0x0768 when source 5, else 0x0ae1).
+2. Resample 0x0580 -> 80 samples at 0x0520 (0x0dde, render tables; ACX1.L = 0).
+3. Distance filter when @0x04a8 (byte 0x150) != 0 (0x0ce5).
+4. FIR when @0x0484 (byte 0x108 filterMode) & 0x1f = taps != 0: history @0x0440 (byte 0x80), coefficients
+   @0x0490 (byte 0x120), 0x0bf6; IIR when filterMode & 0x20: coefficients @0x04a4.. (byte 0x148), history
+   @0x0454 (byte 0xa8), skipped when the coefficients are 0,0,0,0x7fff (0x0c11).
+5. Auto-mixer when @0x042c (byte 0x58) != 0 (copied to @0x042d): 0x0d32, then to write-back.
+6. Mixer delay history when @0x0407 (byte 0x0e) != 0: samples kept at 0x0477.. (byte 0xd0 mixerDelayHistory).
+7. stopRequested @0x0485 (byte 0x10a): every send's current volume (word 0x040a + 4k) >>= 1; all zero ->
+   @0x0401 (done) = 1.
+8. Six sends, records at 0x0408 + 4k (byte 0x10 + 8k): address, target, current, packed (delay low byte, ...).
+   Address 0 -> skipped (status flag). Per-sample step = (target - current) >> 5 (40-bit). Delay = packed & 0xff;
+   when (src - delay) >= 0: 0x0d0a adds 80 samples from src - delay into the bus at the address with the
+   ramping volume; the new current volume is stored back.
+9. When useConstantSample @0x0406 == 0: resetRequested @0x0404 = 0. Write the record back to main memory (0x00b7).
+
 ## To read next
-AFC decode (0x02bf..), PCM8 0x093e, PCM16 0x09c5 / 0x0a4d / 0x0a55, oscillators 0x082b, constant 0x0e5e,
-the resampler and filters, sends / volume ramps / delays, auto-mixer, voice write-back to main memory, 0x0d22,
+AFC decode 0x0768 / 0x0ae1 (and 0x02bf..0x02e7 setup), PCM8 0x093e, PCM16 0x09c5 / 0x0a4d / 0x0a55,
+oscillators 0x082b, constant 0x0e5e, resampler 0x0dde, filters 0x0ce5 / 0x0bf6 / 0x0c11, the send kernel 0x0d0a,
+auto-mixer 0x0d32, write-back 0x00b7, 0x0d22,
 0x0c6b / 0x0c7d / 0x0cd2 / 0x01f0, end of frame 0x05db, the mail routines 0x0642 / 0x064c.
