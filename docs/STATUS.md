@@ -136,7 +136,12 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 1. The picture gaps above; check the sun glare on screen (light rays now show
    on the title screen). The **sea speckles** on the file-select beach (`seaindirect.bmd`, an
    indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8;
-   a five-stage TEV with two colour channels and alpha blending) are open.
+   a five-stage TEV with two colour channels and alpha blending) are open. Stage
+   0 is a compare stage (bias 3, GR16 greater): `C2 = TEXA(map 1) > K0_A (128)`,
+   the mask between the crest colour (stage 1, map 0) and the water (stage 2,
+   map 2). On screen the sea is mostly white with teal specks, as if the mask
+   were mostly set. Eye of Providence's compare math is right (G high, R low),
+   so next: the map-1 texture and its indirect texture coordinates.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
