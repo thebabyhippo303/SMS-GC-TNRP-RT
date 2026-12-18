@@ -129,8 +129,12 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    52x52 IA4) are never drawn while the screen is up: no draw of that size
    reaches the renderer. The blobs (rounded, about 95x80 on screen) come from
    another pane, next to be identified (`J2DWindow` `w_2` with
-   `standard_window.bti` holds the suns in `load.blo`). The
-   **sea speckles** are not looked at yet.
+   `standard_window.bti` holds the suns in `load.blo`). For an empty ("New") slot `TCardLoad` hides
+   both the Shine icons and the `cra1` suns (decomp `CardLoad.cpp`, WINDOW_OPENING),
+   so the blobs are not its 2D panes: most likely 3D objects of the file-select
+   scene (`scene/option.szs`) whose texture the game renders itself (EFB copy or
+   indirect texture), like the **sea speckles**. Next: the scene's models and
+   materials.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
