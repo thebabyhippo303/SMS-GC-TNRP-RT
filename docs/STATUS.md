@@ -147,9 +147,16 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    (`EOP_PROBE_SKIP`) removes the blobs entirely, so they are the blocks' own
    draws; everything those draws carry checks out: texcoords 0..1 per face,
    normals present and a valid normal matrix, no fog, no mipmaps (linear,
-   clamp), lighting ambient 128 + white sun. Open: why the result is black (a
-   black 64x64 CMPR texture also appears in the dump: next, which address it
-   belongs to and whether the blocks' samplers end up bound to it). The
+   clamp), lighting ambient 128 + white sun. The black is not theirs:
+   the draws after them (renderer probe, in order) are two untextured cubes
+   writing **alpha only** (colour write off), then passes blended with
+   **destination alpha** (`DSTALPHA`, `INVDSTALPHA`), the last one writing
+   colour. Skipping the block faces removes the blobs because the later passes
+   need their alpha. So the black comes from the frame buffer's alpha as the
+   renderer keeps it (the GameCube's depends on the EFB pixel format: next,
+   the format in use there and how Eye of Providence stores and reads
+   destination alpha). The black 64x64 CMPR texture at `00A84160` belongs to
+   an additive overlay and is not the cause. The
    sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
    channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
    indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
