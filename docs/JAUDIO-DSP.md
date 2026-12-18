@@ -75,6 +75,34 @@ Disassembled with `gcdsptool -n -r` (tools/gc-dsp). Addresses are DSP IMEM word 
    ramping volume; the new current volume is stored back.
 9. When useConstantSample @0x0406 == 0: resetRequested @0x0404 = 0. Write the record back to main memory (0x00b7).
 
+## Resampler (0x0dde)
+- Source pointer - 4: the 4 history samples @0x043c..0x043f (byte 0x78 resampleHistory) are put before it.
+- Step = pitch @0x0402 (4.12) split into integer (ACX1.H) and 16-bit fraction (ACX1.L); position fraction =
+  phaseFraction @0x0430 << 4.
+- Integer step >= 4: no filter, 80 times out = src[pos >> 16] (0x0e52).
+- Else 80 outputs, each sum of 4 consecutive source samples * 4 coefficients (40-bit multiply-add, rounded),
+  the coefficient set chosen by the top bits of the position fraction (((frac >> 8) & 0xfc) words: 64 sets of
+  4 taps) inside the render table DMA'd at setup (ACX1.L / @0x0361 selects the table, 0 for voices).
+- Afterwards: phaseFraction = (position fraction >> 4) & 0xfff; @0x0433 (byte 0x66) = last output; history =
+  the last 4 source samples consumed.
+
+## Send kernel (0x0d0a): bus[i] += src[i] * volume
+- AR0 source (80 samples), AR3 bus, ACC1.M volume (Q15 with MULC), ACX0 step (40-bit).
+- Returns at once when volume and step are 0. 64 samples at the current volume, then volume += step, then 16
+  samples: the volume moves once per sub-frame by (target - current) >> 5.
+
+## AFC decode (0x0768 / 0x07b1..)
+- Reads ARAM through the DSP accelerator (@0xffd3, CONFIG 4); position bookkeeping in 0x06f8 / 0x0716 / 0x06df /
+  0x06d1 (block counts, end and loop: to read).
+- Block header byte: coefficient index = low nibble -> pair at DMEM 0x0300 + 2 * index (the ADPCM table loaded
+  at setup); shift from the high nibble (0x11 - ...); 16 nibbles per 9-byte block (source 9, HQ), 5-byte blocks
+  for source 5 (LQ). Decoded into 0x0370.. then the voice's decoded-sample cache.
+
+## What the CPU reads back (JASDSPChannel.cpp)
+- enabled, done (isFinish), updateCount and stopRequested (the last two written by the CPU). The microcode's
+  essential result for the game's logic is **done**: set when a stopped voice's send volumes have halved to 0, and
+  when a non-looping sample ends. Without it voices are never released.
+
 ## To read next
 AFC decode 0x0768 / 0x0ae1 (and 0x02bf..0x02e7 setup), PCM8 0x093e, PCM16 0x09c5 / 0x0a4d / 0x0a55,
 oscillators 0x082b, constant 0x0e5e, resampler 0x0dde, filters 0x0ce5 / 0x0bf6 / 0x0c11, the send kernel 0x0d0a,

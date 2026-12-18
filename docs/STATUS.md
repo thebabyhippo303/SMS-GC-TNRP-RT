@@ -103,8 +103,10 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    auto-mixer) into the sync frame's output buffers. The microcode is
    being read (`docs/JAUDIO-DSP.md`): command table, sync frame, sub-frames
    of 80 samples, pitch in 4.12, the buses and their surround matrix, the
-   effects lines and the output stage are mapped; the voice sources,
-   resampler, sends and volume ramps are next.
+   effects lines, the output stage, the per-voice chain, the resampler,
+   the send kernel and the AFC decode are mapped. First in the mixer: the
+   `done` flag (the only voice result the CPU reads; without it stopped
+   voices are never released), then decode, resample, sends, output.
 2. The picture gaps above (file-select previews, sea speckles), EFB depth
    peek through Eye of Providence.
 3. A recorded route that replays exactly; then profile gameplay and start
