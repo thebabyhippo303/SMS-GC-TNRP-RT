@@ -311,6 +311,16 @@ class EopSession {
         if (stream_) tnrp::host_gx_put_draw(stream_, op, count, verts, bytes);
     }
     void audio(int channel, const uint8_t* be_rl, unsigned frames, unsigned rate, unsigned vol_l, unsigned vol_r) {
+        // Diagnostics: SMS_AUDIO_DUMP=FILE appends each pushed block as a 12-byte header (channel, rate, frames;
+        // little-endian u32) and the frames as given (big-endian s16, right then left).
+        if (const char* dump = BENV("SMS_AUDIO_DUMP")) {
+            static FILE* f = std::fopen(dump, "wb");
+            if (f) {
+                const uint32_t h[3] = {uint32_t(channel), rate, frames};
+                std::fwrite(h, sizeof h, 1, f);
+                std::fwrite(be_rl, 4, frames, f);
+            }
+        }
         if (audio_push_)
             audio_push_(gx_, channel, be_rl, frames, rate, vol_l, vol_r);
     }
@@ -618,6 +628,14 @@ struct Machine {
         u32 sub_frames = 0, sub_frame = 0, mixer_level = 0, out_left = 0, out_right = 0; // 0x82 sync frame
         bool frame = false;           // a sync frame is being rendered
         u64 commands = 0, sub_frames_done = 0, voices_ended = 0, voices_stopped = 0;
+        struct Dec {                  // host decoder state of one voice (from playStart)
+            u32 pos = 0;              // next source sample
+            s16 yn1 = 0, yn2 = 0;     // ADPCM history
+            s16 blk[16] = {};         // the decoded AFC block
+            u32 blk_index = 0;
+            bool blk_valid = false, loop_restart = false, ended = false;
+        };
+        Dec dec[64];
     } jaudio;
     u32 aid_play = 0, aid_play_len = 0; // AI-DMA buffer being played
     u32 ar_mm = 0, ar_ar = 0, ar_cnt = 0;
@@ -980,47 +998,213 @@ void dsp_set_ucode(Machine& m, int u) {
         dsp_push(m, 0xF3550000u, false);
     }
 }
-// One JAudio sub-frame (80 samples) of voice bookkeeping, as the microcode does it
-// (docs/JAUDIO-DSP.md): position and phase advance by the pitch (4.12), a
-// non-looping sample ends (done, endReached), a looping one wraps, and a stopped
-// voice halves its send volumes until they are 0, then is done. `done` is the
-// only voice result the game reads. Not yet: decoding and mixing the samples.
+// One JAudio sub-frame (80 samples), as the game's own DSP program does it
+// (docs/JAUDIO-DSP.md, read from jdsp[] with gcdsptool): every enabled voice is
+// decoded from ARAM (AFC ADPCM or PCM), resampled by its 4.12 pitch through the
+// 4-tap filter table the setup command handed over, and added into the DSP's
+// buses through its six sends or its auto-mixer, with the volume ramps; the
+// buses are folded to stereo (surround matrix), scaled by the mixer level and
+// written as 80 samples per channel into the sync frame's output buffers. Voice
+// state the program keeps in the voice record is kept there (position, phase,
+// resampler history, send volumes, done). Not yet: the effects lines (reverb)
+// and the oscillator sources (silent); send delays.
+namespace jaudio {
+constexpr u32 kSub = 80;
+s16 sat16(s32 v) { return s16(std::clamp(v, -32768, 32767)); }
+u16 r16(const u8* p) { return rd16be(p); }
+s16 rs16(const u8* p) { return s16(rd16be(p)); }
+// Bus storage: DSP data-memory word addresses 0x0900..0x0FFF.
+struct Buses {
+    s32 w[0x700] = {};
+    s32* at(u32 addr) { return (addr >= 0x900 && addr + kSub <= 0x1000) ? w + (addr - 0x900) : nullptr; }
+};
+} // namespace jaudio
+
+// Decode n source samples of voice v into out, from its ARAM data, keeping the
+// host decoder state; past the end of a non-looping sample: zeros, and done.
+void jaudio_fetch(Machine& m, u32 i, u8* v, s16* out, u32 n) {
+    Machine::JAudio::Dec& d = m.jaudio.dec[i];
+    const u16 src = jaudio::r16(v + 0x100);
+    const u32 base = rd32be(v + 0x118);
+    const u32 end = rd32be(v + 0x114), loop = rd32be(v + 0x110);
+    const bool looping = jaudio::r16(v + 0x102) != 0;
+    const u8* aram = m.aram.data();
+    const u32 aram_mask = u32(m.aram.size()) - 1;
+    auto aram8 = [&](u32 a) { return aram[a & aram_mask]; };
+    const u32 blk_bytes = src == 9 ? 9 : 5; // AFC high / low quality: 16 samples a block
+    auto decode_block = [&](u32 block) {
+        const u32 a = base + block * blk_bytes;
+        const u8 hdr = aram8(a);
+        const u32 scale = hdr >> 4, ci = hdr & 15;
+        const u8* f = m.ram + (m.jaudio.adpcm_filters & 0x01FFFFFFu) + ci * 4;
+        const s32 c0 = s16(rd16be(f)), c1 = s16(rd16be(f + 2));
+        for (u32 k = 0; k < 16; ++k) {
+            s32 nib;
+            if (blk_bytes == 9) {
+                const u8 b = aram8(a + 1 + k / 2);
+                nib = (k & 1) ? (b & 15) : (b >> 4);
+                if (nib & 8) nib -= 16;
+                nib <<= scale;
+            } else { // low quality: 2-bit samples
+                const u8 b = aram8(a + 1 + k / 4);
+                nib = (b >> (6 - 2 * (k & 3))) & 3;
+                if (nib & 2) nib -= 4;
+                nib <<= scale + 2;
+            }
+            const s32 s = jaudio::sat16(nib + ((c0 * d.yn1 + c1 * d.yn2) >> 11));
+            d.yn2 = d.yn1;
+            d.yn1 = s16(s);
+            d.blk[k] = s16(s);
+        }
+        d.blk_index = block;
+        d.blk_valid = true;
+    };
+    for (u32 k = 0; k < n; ++k) {
+        if (d.pos >= end) {
+            if (looping && end > loop) {
+                d.pos = loop;
+                d.yn1 = jaudio::rs16(v + 0x104);
+                d.yn2 = jaudio::rs16(v + 0x106);
+                d.blk_valid = false;
+                d.loop_restart = true;
+            } else {
+                for (; k < n; ++k) out[k] = 0;
+                d.ended = true;
+                return;
+            }
+        }
+        s16 s = 0;
+        switch (src) {
+        case 9: case 5: {
+            const u32 block = d.pos / 16;
+            if (!d.blk_valid || d.blk_index != block) {
+                d.loop_restart = false;
+                decode_block(block);
+            }
+            s = d.blk[d.pos % 16];
+            break;
+        }
+        case 0x10: s = s16((u16(aram8(base + 2 * d.pos)) << 8) | aram8(base + 2 * d.pos + 1)); break;
+        case 8: s = s16(u16(aram8(base + d.pos)) << 8); break;
+        default: s = 0; break;
+        }
+        out[k] = s;
+        ++d.pos;
+    }
+}
+
 void jaudio_voices(Machine& m, u64 map) {
+    using namespace jaudio;
     Machine::JAudio& j = m.jaudio;
+    if (j.sub_frame >= j.sub_frames) return;
+    Buses b;
     const u32 base = j.voice_buf & 0x01FFFFFFu;
+    const u8* rt = m.ram + (j.render_tables & 0x01FFFFFFu); // 4-tap sets (words 0..255), pan law (words 0x200..)
+    if (u64(j.render_tables & 0x01FFFFFFu) + 0x500 > kRamSize) m.loud_stop("JAudio: render tables outside RAM", j.render_tables);
+    auto pan_t = [&](u32 k) { return s32(s16(rd16be(rt + 2 * (0x200 + (k & 0x7F))))); };
     for (u32 i = 0; i < j.voices && i < 64; ++i) {
         if (!((map >> (63 - i)) & 1)) continue;
         if (u64(base) + (i + 1) * 0x180u > kRamSize) m.loud_stop("JAudio: voice buffer outside RAM", j.voice_buf);
         u8* v = m.ram + base + i * 0x180u;
-        if (!rd16be(v + 0x000) || rd16be(v + 0x002)) continue; // not enabled, or done
-        if (rd16be(v + 0x10A)) { // stopRequested: the six send volumes halve each sub-frame
+        if (!r16(v + 0x000) || r16(v + 0x002)) continue; // not enabled, or done
+        Machine::JAudio::Dec& d = j.dec[i];
+        if (r16(v + 0x008)) { // resetRequested: playStart
+            d = {};
+            wr16be(v + 0x008, 0);
+        }
+        const bool automix = r16(v + 0x058) != 0;
+        const bool stop = r16(v + 0x10A) != 0;
+        const u16 src = r16(v + 0x100);
+        // 1. source samples + 4.12 resampling into 80 samples
+        s16 smp[kSub] = {};
+        const bool sampled = src == 5 || src == 9 || src == 8 || src == 0x10;
+        if (sampled) {
+            const u32 pitch = r16(v + 0x004);
+            const u32 frac16 = u32(r16(v + 0x060)) << 4;
+            const u32 step = pitch << 4; // 16.16
+            const u32 total = frac16 + step * kSub;
+            const u32 adv = total >> 16;
+            std::vector<s16> buf(4 + adv + 4, 0);
+            for (u32 k = 0; k < 4; ++k) buf[k] = rs16(v + 0x078 + 2 * k);
+            jaudio_fetch(m, i, v, buf.data() + 4, adv);
+            u32 p = frac16;
+            if (pitch >= 4 * 4096) {
+                for (u32 k = 0; k < kSub; ++k, p += step) smp[k] = buf[4 + std::min<u32>(p >> 16, adv ? adv - 1 : 0)];
+            } else {
+                for (u32 k = 0; k < kSub; ++k, p += step) {
+                    const u32 idx = p >> 16, set = ((p >> 8) & 0xFC);
+                    s64 acc = 0;
+                    for (u32 t = 0; t < 4; ++t) acc += s64(buf[idx + t]) * s16(rd16be(rt + 2 * (set + t)));
+                    smp[k] = sat16(s32(acc >> 15));
+                }
+            }
+            wr16be(v + 0x060, u16((total >> 4) & 0xFFF));
+            for (u32 k = 0; k < 4; ++k) wr16be(v + 0x078 + 2 * k, u16(buf[adv + k]));
+            wr16be(v + 0x066, u16(smp[kSub - 1]));
+            wr32be(v + 0x068, d.pos);
+        }
+        // 2. into the buses
+        auto add = [&](u32 bus, s32 vol, s32 step_) {
+            s32* dst = b.at(bus);
+            if (!dst || (vol == 0 && step_ == 0)) return;
+            for (u32 k = 0; k < kSub; ++k) {
+                if (k == 64) vol += step_;
+                // the product goes into the high word of a 40-bit accumulator with the
+                // multiplier's x2 mode off (M0): sample * volume >> 16
+                dst[k] = sat16(dst[k] + s32((s64(smp[k]) * vol) >> 16));
+            }
+        };
+        if (automix) {
+            s32 cur = s16(r16(v + 0x054)), tgt = s16(r16(v + 0x056));
+            if (stop) {
+                tgt = cur >> 1;
+                wr16be(v + 0x056, u16(tgt));
+                if (tgt == 0) { wr16be(v + 0x002, 1); ++j.voices_stopped; }
+            }
+            const u32 pd = r16(v + 0x050), pan = (pd >> 8) & 0x7F, dol = pd & 0x7F;
+            const s32 g[4] = {(pan_t(127 - pan) * pan_t(127 - dol)) >> 16, (pan_t(pan) * pan_t(127 - dol)) >> 16,
+                              (pan_t(127 - pan) * pan_t(dol)) >> 16, (pan_t(pan) * pan_t(dol)) >> 16};
+            static const u32 bus[4] = {0x0D00, 0x0D60, 0x0F40, 0x0CA0};
+            if (sampled || src == 6)
+                for (u32 k = 0; k < 4; ++k) add(bus[k], (g[k] * cur) >> 16, ((g[k] * (tgt - cur)) >> 16) >> 5);
+            wr16be(v + 0x054, u16(tgt));
+        } else {
             u32 any = 0;
             for (u32 k = 0; k < 6; ++k) {
-                u8* cur = v + 0x010 + 8 * k + 4;
-                const u16 c = u16(s16(rd16be(cur)) >> 1);
-                wr16be(cur, c);
-                any |= c;
+                u8* s = v + 0x010 + 8 * k;
+                s32 cur = s16(r16(s + 4));
+                const s32 tgt = s16(r16(s + 2));
+                if (stop) {
+                    cur >>= 1;
+                    wr16be(s + 4, u16(cur));
+                    any |= u32(cur);
+                    continue;
+                }
+                const s32 st = (tgt - cur) >> 5;
+                if (sampled || src == 6) add(r16(s), cur, st);
+                wr16be(s + 4, u16(cur + st));
             }
-            if (!any) { wr16be(v + 0x002, 1); ++j.voices_stopped; }
-            continue;
+            if (stop && !any) { wr16be(v + 0x002, 1); ++j.voices_stopped; }
         }
-        wr16be(v + 0x008, 0); // resetRequested served
-        const u16 src = rd16be(v + 0x100);
-        if (src != 5 && src != 9 && src != 8 && src != 0x10) continue; // oscillators / RAM sources: until stopped
-        const u32 adv = u32(rd16be(v + 0x004)) * 80u + rd16be(v + 0x060);
-        wr16be(v + 0x060, u16(adv & 0xFFFu));
-        u32 pos = rd32be(v + 0x068) + (adv >> 12);
-        const u32 end = rd32be(v + 0x114), loop = rd32be(v + 0x110);
-        if (pos >= end) {
-            if (rd16be(v + 0x102) && end > loop) pos = loop + (pos - end) % (end - loop);
-            else {
-                pos = end;
-                wr16be(v + 0x00A, 1); // endReached
-                wr16be(v + 0x002, 1); // done
-                ++j.voices_ended;
-            }
+        if (sampled && d.ended && !stop) {
+            wr16be(v + 0x00A, 1); // endReached
+            wr16be(v + 0x002, 1); // done
+            ++j.voices_ended;
         }
-        wr32be(v + 0x068, pos);
+    }
+    // 3. fold to stereo (surround matrix), mixer level, 80 samples per channel out
+    s32* fl = b.at(0x0D00); s32* fr = b.at(0x0D60);
+    const s32* rl = b.at(0x0F40); const s32* rr = b.at(0x0CA0); const s32* ce = b.at(0x09A0); const s32* ax = b.at(0x0FA0);
+    const s32 level = s32(j.mixer_level);
+    u8* outl = m.ram_ptr(j.out_left + 2 * kSub * j.sub_frame, 2 * kSub);
+    u8* outr = m.ram_ptr(j.out_right + 2 * kSub * j.sub_frame, 2 * kSub);
+    if (!outl || !outr) m.loud_stop("JAudio: output buffer outside RAM", j.out_left);
+    for (u32 k = 0; k < kSub; ++k) {
+        const s32 c = (ce[k] * 0x5A82) >> 15;
+        const s32 l = sat16(fl[k] + rl[k] + ((rr[k] * -0x47E0) >> 15) + c);
+        const s32 r = sat16(fr[k] + rr[k] + ((rl[k] * -0x47E0) >> 15) + c - ax[k]);
+        wr16be(outl + 2 * k, u16(sat16((l * level) >> 12)));
+        wr16be(outr + 2 * k, u16(sat16((r * level) >> 12)));
     }
 }
 
@@ -1103,7 +1287,6 @@ void dsp_mail_from_cpu(Machine& m, u32 mail) {
         if (j.halt_cmd) { // release halt: render the next sub-frame of the sync frame
             if (!j.frame) return; // before the first sync frame (the audio thread not yet up)
             jaudio_voices(m, (u64(j.cmd[0]) << 32) | j.cmd[1]); // the enable map: voice 0 in bit 63
-            // (no voices mixed yet: the output buffers keep what the game put there)
             reply(0xF355FF00u | (j.sub_frame & 0xFFu), 20000); // the microcode mails 0xFF00 | sub-frame index
             ++j.sub_frame;
             ++j.sub_frames_done;
@@ -3596,7 +3779,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "sms-gc: EFB peeks %llu (answered 0), pokes %llu (ignored)\n",
                      (unsigned long long)m.efb_peeks, (unsigned long long)m.efb_pokes);
     if (m.ucode == 4)
-        std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames, voices ended %llu / stopped %llu (no mixing yet)\n",
+        std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames mixed, voices ended %llu / stopped %llu\n",
                      (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done,
                      (unsigned long long)m.jaudio.voices_ended, (unsigned long long)m.jaudio.voices_stopped);
     std::fprintf(stderr, "sms-gc: stopped after %llu fields (%.2f guest seconds): %s\n",
