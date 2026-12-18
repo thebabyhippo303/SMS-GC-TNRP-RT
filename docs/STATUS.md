@@ -120,8 +120,19 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 
 ## Next
 
-1. The picture gaps above (file-select previews, sea speckles); check the
-   sun glare on screen.
+1. The picture gaps above; check the sun glare on screen (light rays now show
+   on the title screen). **File-select "previews"** (diagnosed, not fixed):
+   they are the `cra1` J2DPictures of `option/scrn/load.blo`, two IA4 52×52
+   suns (`load_sun_1/2.bti`) blended by konst ratio (`changePattern`, every
+   72 frames). Their PIC1 block sets black = `FFFFFF00`, white = `FF0000FF`,
+   so `J2DPicture::setTevMode` adds a stage `lerp(TEVREG0, TEVREG1, CPREV)`;
+   the texels are mostly intensity 0 (white) and 15 (red), so solid black
+   means that stage sees `TEVREG0`/`TEVREG1` as zero. Eye of Providence's BP
+   `0xE0-0xE7` decode (`gxcore/src/state.cpp`) and its konst selectors read
+   right; next, print the draw's TEV stages and colour registers at the
+   renderer (a probe on 52×52 textures at `gxcore_draw.cpp`'s draw hook was
+   being built) and compare with what the lifted `GXSetTevColor` writes. The
+   **sea speckles** are not looked at yet.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
