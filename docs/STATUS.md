@@ -143,8 +143,13 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    with a red A, `F_block_01_3` a cream face with rivets), so the fault is how
    the renderer samples them. Its decoded copies are right too (`GC_TEX_DUMP`:
    the A, B, C and plain faces decode as on the disc), so the blocks' own
-   textures are not the black; open: which draw puts the black blobs on screen
-   (a black 64x64 CMPR texture also appears in the dump, its owner unknown). The
+   textures are not the black. Skipping the renderer's 64x64 CMPR draws
+   (`EOP_PROBE_SKIP`) removes the blobs entirely, so they are the blocks' own
+   draws; everything those draws carry checks out: texcoords 0..1 per face,
+   normals present and a valid normal matrix, no fog, no mipmaps (linear,
+   clamp), lighting ambient 128 + white sun. Open: why the result is black (a
+   black 64x64 CMPR texture also appears in the dump: next, which address it
+   belongs to and whether the blocks' samplers end up bound to it). The
    sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
    channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
    indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
