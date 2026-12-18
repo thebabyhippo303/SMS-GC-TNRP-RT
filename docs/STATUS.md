@@ -88,7 +88,7 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
   PI FIFO registers with their halves swapped (the draw-sync thread
   exited and the OS deadlocked); EFB peeks answered 0 like the Nimbus host.
 - **Gaps seen:** no sound (JAudio voices not mixed); the file-select
-  previews are black squares; the sea on the file-select beach has white
+  previews were black squares (fixed, below); the sea on the file-select beach has white
   speckles (probably an EFB copy or indirect-texture effect); the sun is
   always "covered" (EFB peek answers 0, no glare); the opening films dip
   to 81-90% speed (THP decode on the CPU, the first hybrid-core kernel).
@@ -118,62 +118,25 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
   decoder is the first native-kernel candidate of the hybrid core; inlining
   paired-single operations in the lifter would help every GameCube game.
 
+## File-select blocks fixed (2026-12-18, laptop, Agent OS desktop, quick test)
+
+- The black boxes on the file-select screen were the 3D file blocks
+  (`fileloadblocka/b/c.bmd`, CMPR 64x64 faces, lit). Their channel lights
+  lights 0 and 1; light 1 is unused (colour, angle and distance terms all 0),
+  so its spot attenuation is 0/0. The NaN survived the multiply by its zero
+  colour and the integer conversion wiped the lit colour to black. Fixed in Eye
+  of Providence `b6b670d` (NaN attenuation is 0, as on hardware); the blocks
+  show A, B and C (`docs/screenshots/file-select-blocks.png`).
+- Ruled out on the way (renderer probes): the textures (decoded as on the
+  disc, `gcarc.py tex` and `GC_TEX_DUMP`), texcoords, normals, fog, mipmaps,
+  the block shadows' destination-alpha passes and constant destination alpha.
+
 ## Next
 
 1. The picture gaps above; check the sun glare on screen (light rays now show
-   on the title screen). **File-select "previews"** (open): a renderer probe (every draw whose TEV
-   stages include the black/white remap `lerp(TEVREG0, TEVREG1, CPREV)`)
-   shows the TEV colour registers arrive correctly (the title's letters get
-   `TEVREG0 = (0,0,255,0)`, `TEVREG1` white), so the first diagnosis
-   (registers seen as zero) was wrong. The `cra1` suns (`load_sun_1/2.bti`,
-   52x52 IA4) are never drawn while the screen is up: no draw of that size
-   reaches the renderer. The blobs (rounded, about 95x80 on screen) come from
-   another pane, next to be identified (`J2DWindow` `w_2` with
-   `standard_window.bti` holds the suns in `load.blo`). For an empty ("New") slot `TCardLoad` hides
-   both the Shine icons and the `cra1` suns (decomp `CardLoad.cpp`, WINDOW_OPENING),
-   so the blobs are not its 2D panes: most likely 3D objects of the file-select
-   scene. Found: they are the 3D file blocks `fileloadblocka/b/c.bmd` in
-   `scene/option.szs` (textures `F_block_A`, `F_block_01_3`, CMPR 64x64), drawn
-   black although CMPR draws correctly elsewhere. Probe: their draws are lit
-   (`lit 1`, one colour channel) and stage 0 is `TEXC x RASC`. The lighting is
-   sound: ambient 128 grey, material white (register), light 0 white (the
-   sun, attenuation constant: cosatt and distatt (1, 0, 0)), diffuse clamped,
-   so the lit colour is at least grey. The black comes from the texture term.
-   The disc's textures decode bright (`gcarc.py tex`: `F_block_A` a yellow block
-   with a red A, `F_block_01_3` a cream face with rivets), so the fault is how
-   the renderer samples them. Its decoded copies are right too (`GC_TEX_DUMP`:
-   the A, B, C and plain faces decode as on the disc), so the blocks' own
-   textures are not the black. Skipping the renderer's 64x64 CMPR draws
-   (`EOP_PROBE_SKIP`) removes the blobs entirely, so they are the blocks' own
-   draws; everything those draws carry checks out: texcoords 0..1 per face,
-   normals present and a valid normal matrix, no fog, no mipmaps (linear,
-   clamp), lighting ambient 128 + white sun. The black is not theirs:
-   the draws after them (renderer probe, in order) are two untextured cubes
-   writing **alpha only** (colour write off), then passes blended with
-   **destination alpha** (`DSTALPHA`, `INVDSTALPHA`), the last one writing
-   colour. Skipping the block faces removes the blobs because the later passes
-   need their alpha. So the black comes from the frame buffer's alpha as the
-   renderer keeps it (the GameCube's depends on the EFB pixel format: next,
-   the format in use there and how Eye of Providence stores and reads
-   destination alpha). The black 64x64 CMPR texture at `00A84160` belongs to
-   an additive overlay and is not the cause.
-   The passes in detail (EFB `RGBA6_Z24`, alpha from the material register):
-   two cubes alpha-only `One/Zero` (z LEQUAL, back culled, alpha 255), a quad
-   alpha-only `One/One` (z always), then with no depth test and front faces
-   culled: `DSTALPHA/One`, `DSTALPHA/Zero` (alpha 80), and the colour pass
-   `DSTALPHA/INVDSTALPHA` (colour 60,70,120, alpha 20). **Constant
-   destination alpha** (BP 0x42) is on in the alpha-only passes and the colour
-   pass. These passes are the blocks' **shadows** (the grey patches on the
-   sand), and they are not the cause: with constant destination alpha off,
-   or the alpha-only passes skipped, or the colour pass skipped, the blocks
-   stay black. So the blocks' own draws come out black. Left to check: the
-   lit colour as the shader computes it (inputs: register material 255,
-   ambient 128, light 0 white, spot attenuation with (1,0,0) terms, normals
-   present), and the alpha channel's material source, which is the vertex
-   colour these vertices do not carry. The
-   sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
-   channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
-   indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
+   on the title screen). The **sea speckles** on the file-select beach (`seaindirect.bmd`, an
+   indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8;
+   a five-stage TEV with two colour channels and alpha blending) are open.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
