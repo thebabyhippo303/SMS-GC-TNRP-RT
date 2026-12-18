@@ -131,6 +131,14 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
   disc, `gcarc.py tex` and `GC_TEX_DUMP`), texcoords, normals, fog, mipmaps,
   the block shadows' destination-alpha passes and constant destination alpha.
 
+## Airstrip check after the ARAM fix (2026-12-18, laptop, quick test)
+
+- With ARAM at 16 MiB (`0449f98`) the game still boots, creates its file and
+  reaches the Delfino Airstrip arrival (Peach, the Toads, the plane). The pink
+  and orange streaks across the runway are Shadow Mario's goop: the reference
+  (mirror `tools/gc-reference/dolphin_frames.sh`, title to the arrival) draws
+  the same, and Eye of Providence 0.1.3 does too.
+
 ## Next
 
 1. The picture gaps above; check the sun glare on screen (light rays now show
