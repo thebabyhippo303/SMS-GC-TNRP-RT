@@ -141,7 +141,12 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    so the lit colour is at least grey. The black comes from the texture term.
    The disc's textures decode bright (`gcarc.py tex`: `F_block_A` a yellow block
    with a red A, `F_block_01_3` a cream face with rivets), so the fault is how
-   the renderer samples them: next, its decoded copy of those two textures. The **sea speckles**: `seaindirect.bmd`, an indirect
+   the renderer samples them. Its decoded copies are right too (`GC_TEX_DUMP`:
+   the A, B, C and plain faces decode as on the disc), so the blocks' own
+   textures are not the black; open: which draw puts the black blobs on screen
+   (a black 64x64 CMPR texture also appears in the dump, its owner unknown). The
+   sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
+   channels and alpha blending, the place to look for the speckles. The **sea speckles**: `seaindirect.bmd`, an indirect
    texture sea (`B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
