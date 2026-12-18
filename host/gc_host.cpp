@@ -546,6 +546,7 @@ struct Machine {
     bool det_sync = !(BENV("SMS_DET_SYNC") && !std::strcmp(BENV("SMS_DET_SYNC"), "0"));
     u32 det_fin_raised = 0;      // draw-done requests already raised to the game
     double gpu_wait_s = 0;       // wall seconds the CPU thread waited for the renderer
+    u64 efb_peeks = 0, efb_pokes = 0; // CPU reads / writes of the EFB window (0xC8000000)
 
     // DEC timer (SPR 22).
     bool dec_armed = false;
@@ -2129,6 +2130,17 @@ u64 ext_read(NimbusCPU* cpu, u32 addr, u8 size) {
         for (u8 i = 0; i < size; ++i) v = (v << 8) | p[i];
         return v;
     }
+    if ((addr & 0xFF000000u) == 0xC8000000u) {
+        // EFB peek (GXPeekZ / GXPeekARGB through the EFB window): the Nimbus
+        // host's answer, 0 (nimbushost.c, "EFB peek"). Known gap: Super Mario
+        // Sunshine's TSunModel reads the depth under the sun this way, so the
+        // sun counts as covered (no glare). The real value would come from
+        // Eye of Providence's depth snapshot (not exported to hosts yet).
+        if (m.efb_peeks++ < 3)
+            std::fprintf(stderr, "sms-gc: EFB peek %08x (x %u y %u %s) answered 0 (no EFB read-back yet)\n", addr,
+                         (addr >> 2) & 0x3FFu, (addr >> 12) & 0x3FFu, (addr & 0x400000u) ? "Z" : "colour");
+        return 0;
+    }
     m.loud_stop("read from unmapped address", addr);
 }
 void ext_write(NimbusCPU* cpu, u32 addr, u64 value, u8 size) {
@@ -2153,6 +2165,10 @@ void ext_write(NimbusCPU* cpu, u32 addr, u64 value, u8 size) {
     if (addr >= kLcBase && addr + size <= kLcBase + kLcSize) {
         u8* p = m.lc.data() + (addr - kLcBase);
         for (int i = int(size) - 1; i >= 0; --i, value >>= 8) p[i] = u8(value);
+        return;
+    }
+    if ((addr & 0xFF000000u) == 0xC8000000u) { // EFB poke: ignored, as the Nimbus host does
+        if (m.efb_pokes++ < 3) std::fprintf(stderr, "sms-gc: EFB poke %08x ignored (no EFB write-back)\n", addr);
         return;
     }
     m.loud_stop("write to unmapped address", addr);
@@ -3531,6 +3547,9 @@ int main(int argc, char** argv) {
                  (unsigned long long)m.eop.tap_fifo_bytes, (unsigned long long)m.lift_draws,
                  (unsigned long long)m.lift_spills);
     m.eop.close();
+    if (m.efb_peeks || m.efb_pokes)
+        std::fprintf(stderr, "sms-gc: EFB peeks %llu (answered 0), pokes %llu (ignored)\n",
+                     (unsigned long long)m.efb_peeks, (unsigned long long)m.efb_pokes);
     if (m.ucode == 4)
         std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames rendered (no mixing yet)\n",
                      (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done);
