@@ -231,6 +231,8 @@ class EopSession {
         max_speed_ = reinterpret_cast<void (*)(void*, double)>(dlsym(lib_, "sagas_gx_graphics_max_speed"));
         audio_push_ = reinterpret_cast<void (*)(void*, int, const unsigned char*, unsigned, unsigned, unsigned, unsigned)>(
             dlsym(lib_, "sagas_gx_audio_push")); // may be absent in minimal builds; DTK then stays silent
+        efb_peek_z_ = reinterpret_cast<int (*)(void*, unsigned, unsigned, unsigned*)>(
+            dlsym(lib_, "sagas_gx_efb_peek_z")); // Eye of Providence 0.1.3 and later
         gx_ = graphics_open_(ram, ram_bytes, output_dir.c_str(), "vulkan");
         if (!gx_) {
             std::fprintf(stderr, "sms-gc: Eye of Providence could not open a graphics session\n");
@@ -307,6 +309,8 @@ class EopSession {
     void max_speed(double speed) {
         if (max_speed_) max_speed_(gx_, speed);
     }
+    // GXPeekZ: the renderer's latest depth snapshot at EFB (x, y); false when it has none.
+    bool efb_peek_z(unsigned x, unsigned y, unsigned& z) { return efb_peek_z_ && gx_ && efb_peek_z_(gx_, x, y, &z) != 0; }
     void gx_draw(uint32_t op, uint32_t count, const uint8_t* verts, uint32_t bytes) {
         if (stream_) tnrp::host_gx_put_draw(stream_, op, count, verts, bytes);
     }
@@ -439,6 +443,7 @@ class EopSession {
     void (*host_stats_)(void*, const SagasHostStats*) = nullptr;
     void (*max_speed_)(void*, double) = nullptr;
     void (*audio_push_)(void*, int, const unsigned char*, unsigned, unsigned, unsigned, unsigned) = nullptr;
+    int (*efb_peek_z_)(void*, unsigned, unsigned, unsigned*) = nullptr;
 };
 
 // ------------------------------------------------------------- machine
@@ -556,7 +561,8 @@ struct Machine {
     bool det_sync = !(BENV("SMS_DET_SYNC") && !std::strcmp(BENV("SMS_DET_SYNC"), "0"));
     u32 det_fin_raised = 0;      // draw-done requests already raised to the game
     double gpu_wait_s = 0;       // wall seconds the CPU thread waited for the renderer
-    u64 efb_peeks = 0, efb_pokes = 0; // CPU reads / writes of the EFB window (0xC8000000)
+    u64 efb_peeks = 0, efb_pokes = 0; // CPU reads / writes of the EFB window (0xC8000000) answered 0 / ignored
+    u64 efb_peeks_served = 0;         // depth peeks answered from the renderer's snapshot
 
     // DEC timer (SPR 22).
     bool dec_armed = false;
@@ -2359,11 +2365,18 @@ u64 ext_read(NimbusCPU* cpu, u32 addr, u8 size) {
         return v;
     }
     if ((addr & 0xFF000000u) == 0xC8000000u) {
-        // EFB peek (GXPeekZ / GXPeekARGB through the EFB window): the Nimbus
-        // host's answer, 0 (nimbushost.c, "EFB peek"). Known gap: Super Mario
-        // Sunshine's TSunModel reads the depth under the sun this way, so the
-        // sun counts as covered (no glare). The real value would come from
-        // Eye of Providence's depth snapshot (not exported to hosts yet).
+        // EFB peek through the EFB window. Depth (GXPeekZ, bit 22): Eye of
+        // Providence's latest depth snapshot (one frame old) when it has one
+        // (0.1.3+); Super Mario Sunshine's TSunModel reads the depth under the
+        // sun this way for its glare. The answer comes from the renderer, so
+        // it is not deterministic: SMS_EFB_PEEK=0 answers 0 as the Nimbus host
+        // does (exact replays). Colour (GXPeekARGB) and no snapshot yet: 0.
+        static const bool peek_on = !(BENV("SMS_EFB_PEEK") && !std::strcmp(BENV("SMS_EFB_PEEK"), "0"));
+        unsigned z = 0;
+        if (peek_on && (addr & 0x400000u) && m.eop.efb_peek_z((addr >> 2) & 0x3FFu, (addr >> 12) & 0x3FFu, z)) {
+            ++m.efb_peeks_served;
+            return z & 0xFFFFFFu;
+        }
         if (m.efb_peeks++ < 3)
             std::fprintf(stderr, "sms-gc: EFB peek %08x (x %u y %u %s) answered 0 (no EFB read-back yet)\n", addr,
                          (addr >> 2) & 0x3FFu, (addr >> 12) & 0x3FFu, (addr & 0x400000u) ? "Z" : "colour");
@@ -3775,9 +3788,9 @@ int main(int argc, char** argv) {
                  (unsigned long long)m.eop.tap_fifo_bytes, (unsigned long long)m.lift_draws,
                  (unsigned long long)m.lift_spills);
     m.eop.close();
-    if (m.efb_peeks || m.efb_pokes)
-        std::fprintf(stderr, "sms-gc: EFB peeks %llu (answered 0), pokes %llu (ignored)\n",
-                     (unsigned long long)m.efb_peeks, (unsigned long long)m.efb_pokes);
+    if (m.efb_peeks || m.efb_pokes || m.efb_peeks_served)
+        std::fprintf(stderr, "sms-gc: EFB peeks %llu from the renderer's depth, %llu answered 0; pokes %llu (ignored)\n",
+                     (unsigned long long)m.efb_peeks_served, (unsigned long long)m.efb_peeks, (unsigned long long)m.efb_pokes);
     if (m.ucode == 4)
         std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames mixed, voices ended %llu / stopped %llu\n",
                      (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done,
