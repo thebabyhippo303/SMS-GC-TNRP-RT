@@ -617,7 +617,7 @@ struct Machine {
         u32 voices = 0, voice_buf = 0, render_tables = 0, adpcm_filters = 0, fx_buf = 0; // 0x81 setup
         u32 sub_frames = 0, sub_frame = 0, mixer_level = 0, out_left = 0, out_right = 0; // 0x82 sync frame
         bool frame = false;           // a sync frame is being rendered
-        u64 commands = 0, sub_frames_done = 0;
+        u64 commands = 0, sub_frames_done = 0, voices_ended = 0, voices_stopped = 0;
     } jaudio;
     u32 aid_play = 0, aid_play_len = 0; // AI-DMA buffer being played
     u32 ar_mm = 0, ar_ar = 0, ar_cnt = 0;
@@ -980,6 +980,50 @@ void dsp_set_ucode(Machine& m, int u) {
         dsp_push(m, 0xF3550000u, false);
     }
 }
+// One JAudio sub-frame (80 samples) of voice bookkeeping, as the microcode does it
+// (docs/JAUDIO-DSP.md): position and phase advance by the pitch (4.12), a
+// non-looping sample ends (done, endReached), a looping one wraps, and a stopped
+// voice halves its send volumes until they are 0, then is done. `done` is the
+// only voice result the game reads. Not yet: decoding and mixing the samples.
+void jaudio_voices(Machine& m, u64 map) {
+    Machine::JAudio& j = m.jaudio;
+    const u32 base = j.voice_buf & 0x01FFFFFFu;
+    for (u32 i = 0; i < j.voices && i < 64; ++i) {
+        if (!((map >> (63 - i)) & 1)) continue;
+        if (u64(base) + (i + 1) * 0x180u > kRamSize) m.loud_stop("JAudio: voice buffer outside RAM", j.voice_buf);
+        u8* v = m.ram + base + i * 0x180u;
+        if (!rd16be(v + 0x000) || rd16be(v + 0x002)) continue; // not enabled, or done
+        if (rd16be(v + 0x10A)) { // stopRequested: the six send volumes halve each sub-frame
+            u32 any = 0;
+            for (u32 k = 0; k < 6; ++k) {
+                u8* cur = v + 0x010 + 8 * k + 4;
+                const u16 c = u16(s16(rd16be(cur)) >> 1);
+                wr16be(cur, c);
+                any |= c;
+            }
+            if (!any) { wr16be(v + 0x002, 1); ++j.voices_stopped; }
+            continue;
+        }
+        wr16be(v + 0x008, 0); // resetRequested served
+        const u16 src = rd16be(v + 0x100);
+        if (src != 5 && src != 9 && src != 8 && src != 0x10) continue; // oscillators / RAM sources: until stopped
+        const u32 adv = u32(rd16be(v + 0x004)) * 80u + rd16be(v + 0x060);
+        wr16be(v + 0x060, u16(adv & 0xFFFu));
+        u32 pos = rd32be(v + 0x068) + (adv >> 12);
+        const u32 end = rd32be(v + 0x114), loop = rd32be(v + 0x110);
+        if (pos >= end) {
+            if (rd16be(v + 0x102) && end > loop) pos = loop + (pos - end) % (end - loop);
+            else {
+                pos = end;
+                wr16be(v + 0x00A, 1); // endReached
+                wr16be(v + 0x002, 1); // done
+                ++j.voices_ended;
+            }
+        }
+        wr32be(v + 0x068, pos);
+    }
+}
+
 void dsp_mail_from_cpu(Machine& m, u32 mail) {
     if (m.dsp_trace_left > 0) {
         --m.dsp_trace_left;
@@ -1058,6 +1102,7 @@ void dsp_mail_from_cpu(Machine& m, u32 mail) {
         auto reply = [&](u32 jmail, u64 delay) { m.schedule(EV_DSP_MAIL, m.now + delay, jmail); };
         if (j.halt_cmd) { // release halt: render the next sub-frame of the sync frame
             if (!j.frame) return; // before the first sync frame (the audio thread not yet up)
+            jaudio_voices(m, (u64(j.cmd[0]) << 32) | j.cmd[1]); // the enable map: voice 0 in bit 63
             // (no voices mixed yet: the output buffers keep what the game put there)
             reply(0xF355FF00u | (j.sub_frame & 0xFFu), 20000); // the microcode mails 0xFF00 | sub-frame index
             ++j.sub_frame;
@@ -3551,8 +3596,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "sms-gc: EFB peeks %llu (answered 0), pokes %llu (ignored)\n",
                      (unsigned long long)m.efb_peeks, (unsigned long long)m.efb_pokes);
     if (m.ucode == 4)
-        std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames rendered (no mixing yet)\n",
-                     (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done);
+        std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames, voices ended %llu / stopped %llu (no mixing yet)\n",
+                     (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done,
+                     (unsigned long long)m.jaudio.voices_ended, (unsigned long long)m.jaudio.voices_stopped);
     std::fprintf(stderr, "sms-gc: stopped after %llu fields (%.2f guest seconds): %s\n",
                  (unsigned long long)m.fields, double(m.now) / double(kCpuHz),
                  m.stop_reason.empty() ? "done" : m.stop_reason.c_str());
