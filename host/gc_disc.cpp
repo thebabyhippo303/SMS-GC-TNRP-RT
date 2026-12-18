@@ -42,12 +42,13 @@ bool Disc::load(const std::string& path, std::string& error) {
         error = "short read on input: " + path;
         return false;
     }
-    // A GameCube disc starts with the six-byte game id. Anything else is
-    // treated as a bare DOL (games are usually lifted from the disc, but
-    // a DOL alone is enough to boot the CPU side).
+    // A GameCube disc carries the disc magic word at 0x1C (its six-byte id
+    // ends in the maker code, which is not always digits: Natsume's is "E9").
+    // Anything else is treated as a bare DOL (games are usually lifted from
+    // the disc, but a DOL alone is enough to boot the CPU side).
     const uint8_t* b = image_.data();
-    const bool looks_disc = (b[0] >= 'A' && b[0] <= 'Z') && b[4] >= '0' && b[4] <= '9' && b[5] >= '0' &&
-                            b[5] <= '9' && be32(b + 0x420) != 0 && be32(b + 0x420) < size;
+    const bool looks_disc = size >= 0x440 && be32(b + 0x1C) == 0xC2339F3Du && be32(b + 0x420) != 0 &&
+                            be32(b + 0x420) < size;
     if (looks_disc) {
         is_disc_ = true;
         return parse_disc_header(error);
