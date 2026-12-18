@@ -121,8 +121,8 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 ## File-select blocks fixed (2026-12-18, laptop, Agent OS desktop, quick test)
 
 - The black boxes on the file-select screen were the 3D file blocks
-  (`fileloadblocka/b/c.bmd`, CMPR 64x64 faces, lit). Their channel lights
-  lights 0 and 1; light 1 is unused (colour, angle and distance terms all 0),
+  (`fileloadblocka/b/c.bmd`, CMPR 64x64 faces, lit). Their colour channel
+  uses lights 0 and 1; light 1 is unused (colour, angle and distance terms all 0),
   so its spot attenuation is 0/0. The NaN survived the multiply by its zero
   colour and the integer conversion wiped the lit colour to black. Fixed in Eye
   of Providence `b6b670d` (NaN attenuation is 0, as on hardware); the blocks
