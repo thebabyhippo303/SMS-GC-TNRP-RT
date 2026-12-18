@@ -204,7 +204,7 @@ bool Disc::write_boot_info(uint8_t* ram, uint32_t ram_size, uint32_t aram_size, 
         // The apploader puts the FST at the very top of RAM (32-byte
         // aligned, room for the disc's stated maximum) and the arena ends
         // just below it.
-        fst_addr = (0x80000000u + ram_size - fst_max) & ~31u;
+        fst_addr = (0x80000000u + ram_size - 12u - fst_max) & ~31u; // 12 bytes below the end, as the apploader (reference: Harvest Moon AWL)
         std::memcpy(ram + (fst_addr - 0x80000000u), b + fst_offset, fst_size);
         std::memcpy(ram, b, 0x20); // disc header: id, maker, disc number, version, streaming
     }
