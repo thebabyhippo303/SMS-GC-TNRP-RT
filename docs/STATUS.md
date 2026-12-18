@@ -132,9 +132,11 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    `standard_window.bti` holds the suns in `load.blo`). For an empty ("New") slot `TCardLoad` hides
    both the Shine icons and the `cra1` suns (decomp `CardLoad.cpp`, WINDOW_OPENING),
    so the blobs are not its 2D panes: most likely 3D objects of the file-select
-   scene (`scene/option.szs`) whose texture the game renders itself (EFB copy or
-   indirect texture), like the **sea speckles**. Next: the scene's models and
-   materials.
+   scene. Found: they are the 3D file blocks `fileloadblocka/b/c.bmd` in
+   `scene/option.szs` (textures `F_block_A`, `F_block_01_3`, CMPR 64x64), drawn
+   black although CMPR draws correctly elsewhere: their material (lighting
+   channel or TEV) is next. The **sea speckles**: `seaindirect.bmd`, an indirect
+   texture sea (`B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
