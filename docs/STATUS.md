@@ -146,8 +146,8 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    textures are not the black; open: which draw puts the black blobs on screen
    (a black 64x64 CMPR texture also appears in the dump, its owner unknown). The
    sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
-   channels and alpha blending, the place to look for the speckles. The **sea speckles**: `seaindirect.bmd`, an indirect
-   texture sea (`B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
+   channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
+   indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
 3. A recorded route that replays exactly; then profile gameplay and start
