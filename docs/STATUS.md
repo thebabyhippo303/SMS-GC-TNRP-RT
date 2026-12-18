@@ -163,8 +163,14 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    culled: `DSTALPHA/One`, `DSTALPHA/Zero` (alpha 80), and the colour pass
    `DSTALPHA/INVDSTALPHA` (colour 60,70,120, alpha 20). **Constant
    destination alpha** (BP 0x42) is on in the alpha-only passes and the colour
-   pass: next, its value, and the renderer's constant-alpha path (dual-source
-   blending or the destination snapshot) against this sequence. The
+   pass. These passes are the blocks' **shadows** (the grey patches on the
+   sand), and they are not the cause: with constant destination alpha off,
+   or the alpha-only passes skipped, or the colour pass skipped, the blocks
+   stay black. So the blocks' own draws come out black. Left to check: the
+   lit colour as the shader computes it (inputs: register material 255,
+   ambient 128, light 0 white, spot attenuation with (1,0,0) terms, normals
+   present), and the alpha channel's material source, which is the vertex
+   colour these vertices do not carry. The
    sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
    channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
    indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
