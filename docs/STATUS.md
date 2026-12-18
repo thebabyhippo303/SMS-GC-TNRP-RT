@@ -121,17 +121,15 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 ## Next
 
 1. The picture gaps above; check the sun glare on screen (light rays now show
-   on the title screen). **File-select "previews"** (diagnosed, not fixed):
-   they are the `cra1` J2DPictures of `option/scrn/load.blo`, two IA4 52×52
-   suns (`load_sun_1/2.bti`) blended by konst ratio (`changePattern`, every
-   72 frames). Their PIC1 block sets black = `FFFFFF00`, white = `FF0000FF`,
-   so `J2DPicture::setTevMode` adds a stage `lerp(TEVREG0, TEVREG1, CPREV)`;
-   the texels are mostly intensity 0 (white) and 15 (red), so solid black
-   means that stage sees `TEVREG0`/`TEVREG1` as zero. Eye of Providence's BP
-   `0xE0-0xE7` decode (`gxcore/src/state.cpp`) and its konst selectors read
-   right; next, print the draw's TEV stages and colour registers at the
-   renderer (a probe on 52×52 textures at `gxcore_draw.cpp`'s draw hook was
-   being built) and compare with what the lifted `GXSetTevColor` writes. The
+   on the title screen). **File-select "previews"** (open): a renderer probe (every draw whose TEV
+   stages include the black/white remap `lerp(TEVREG0, TEVREG1, CPREV)`)
+   shows the TEV colour registers arrive correctly (the title's letters get
+   `TEVREG0 = (0,0,255,0)`, `TEVREG1` white), so the first diagnosis
+   (registers seen as zero) was wrong. The `cra1` suns (`load_sun_1/2.bti`,
+   52x52 IA4) are never drawn while the screen is up: no draw of that size
+   reaches the renderer. The blobs (rounded, about 95x80 on screen) come from
+   another pane, next to be identified (`J2DWindow` `w_2` with
+   `standard_window.bti` holds the suns in `load.blo`). The
    **sea speckles** are not looked at yet.
 2. Sound: reverb (the effects lines), oscillator voices, send delays; PCM16
    from main RAM.
