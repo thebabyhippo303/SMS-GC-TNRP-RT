@@ -156,7 +156,15 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
    renderer keeps it (the GameCube's depends on the EFB pixel format: next,
    the format in use there and how Eye of Providence stores and reads
    destination alpha). The black 64x64 CMPR texture at `00A84160` belongs to
-   an additive overlay and is not the cause. The
+   an additive overlay and is not the cause.
+   The passes in detail (EFB `RGBA6_Z24`, alpha from the material register):
+   two cubes alpha-only `One/Zero` (z LEQUAL, back culled, alpha 255), a quad
+   alpha-only `One/One` (z always), then with no depth test and front faces
+   culled: `DSTALPHA/One`, `DSTALPHA/Zero` (alpha 80), and the colour pass
+   `DSTALPHA/INVDSTALPHA` (colour 60,70,120, alpha 20). **Constant
+   destination alpha** (BP 0x42) is on in the alpha-only passes and the colour
+   pass: next, its value, and the renderer's constant-alpha path (dual-source
+   blending or the destination snapshot) against this sequence. The
    sea draws (I4 64x64 `B_indYURAYURA_s`) run a five-stage TEV with two colour
    channels and alpha blending, the place to look for the **sea speckles** (`seaindirect.bmd`, an
    indirect-texture sea: `B_indYURAYURA_s` I4 64x64 + `indirectdummy` I4 8x8).
