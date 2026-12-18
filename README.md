@@ -16,7 +16,8 @@ whose host, scripts and launcher it starts from.
 
 ## Status
 
-**Early bring-up. Nothing runs yet.** Done so far:
+**Early bring-up.** The game boots and plays its intro film through Eye of
+Providence (silent, below real speed); no gameplay yet. Done so far:
 
 - Disc intake: `GMSE01` rev 0, `main.dol` SHA-256 `13934c86…9955`; one DOL,
   no REL modules; audio is JAudio on Nintendo EAD's own DSP microcode (not

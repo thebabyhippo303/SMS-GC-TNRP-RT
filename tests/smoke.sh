@@ -26,6 +26,7 @@ LOG="$(mktemp)"
 trap 'rm -f "$LOG"' EXIT
 timeout 180 ./build/sms-gc \
   --core "$CORE" --disc "$DISC" --eop "$EOP_LIB" \
+  --idle 0x80348814:-22976 \
   --eop-dir "$PWD/smoke-out/eop" \
   --save-dir "$PWD/smoke-out/saves" \
   --frames "$FRAMES" --uncapped --seconds 150 \

@@ -601,12 +601,23 @@ struct Machine {
     std::deque<u32> dsp_mail;
     u32 dsp_last_mail = 0;
     u16 dspcr = 0;
-    int ucode = 0; // 0 none, 1 ROM, 2 INIT, 3 AX
+    int ucode = 0; // 0 none, 1 ROM, 2 INIT, 3 AX, 4 JAudio (Nintendo EAD's microcode)
     u32 rom_param = 0;
     u32 rom_ucode_addr = 0, rom_ucode_len = 0;
     int ax_state = 0;
     u32 ax_words = 0;   // command-list length from the BABExxxx announcement
     tnrp::AxFrame ax;    // the AX microcode's frame work, done by the host
+    // JAudio microcode (protocol: docs/STATUS.md, from the CC0 decompilation's
+    // dsptask.c / dspproc.c / osdsp_task.c / JASAudioThread.cpp / JASDSPBuf.cpp).
+    struct JAudio {
+        u32 need = 0;                 // words still owed to the command being received (0: next mail is a count)
+        bool halt_cmd = false;        // the command came with count 0: "release halt" (two map words)
+        std::vector<u32> cmd;
+        u32 voices = 0, voice_buf = 0, render_tables = 0, adpcm_filters = 0, fx_buf = 0; // 0x81 setup
+        u32 sub_frames = 0, sub_frame = 0, mixer_level = 0, out_left = 0, out_right = 0; // 0x82 sync frame
+        bool frame = false;           // a sync frame is being rendered
+        u64 commands = 0, sub_frames_done = 0;
+    } jaudio;
     u32 aid_play = 0, aid_play_len = 0; // AI-DMA buffer being played
     u32 ar_mm = 0, ar_ar = 0, ar_cnt = 0;
     u16 ar_info = 0, ar_mode = 1, ar_refresh = 0;
@@ -962,6 +973,11 @@ void dsp_set_ucode(Machine& m, int u) {
     if (u == 1) dsp_push(m, 0x8071FEEDu, false);      // DSP ROM hello
     else if (u == 2) dsp_push(m, 0x80544348u, false); // INIT hello ("DSCH")
     else if (u == 3) dsp_push(m, 0xDCD10000u, true);  // AX microcode started: DSP_INIT
+    else if (u == 4) {                                 // JAudio started: DSP_INIT, then the mail its
+        m.jaudio = {};                                 // init callback (DspHandShake) waits for and drops
+        dsp_push(m, 0xDCD10000u, true);
+        dsp_push(m, 0xF3550000u, false);
+    }
 }
 void dsp_mail_from_cpu(Machine& m, u32 mail) {
     if (m.dsp_trace_left > 0) {
@@ -979,7 +995,16 @@ void dsp_mail_from_cpu(Machine& m, u32 mail) {
             if (m.rom_param == 0x80F3A002u) m.rom_ucode_len = mail & 0xFFFF;
             if (m.rom_param == 0x80F3D001u) {
                 m.rom_param = 0;
-                dsp_set_ucode(m, 3); // switch to the uploaded AX microcode
+                // The uploaded microcode, by its fingerprint: JAudio (Super Mario
+                // Sunshine's jdsp[], 7,392 bytes) or AX (everything else so far).
+                u64 h = 0xcbf29ce484222325ull;
+                const u32 a = m.rom_ucode_addr & 0x01FFFFFFu, n = m.rom_ucode_len;
+                if (u64(a) + n <= kRamSize)
+                    for (u32 i = 0; i < n; ++i) h = (h ^ m.ram[a + i]) * 0x100000001b3ull;
+                const bool jaudio = n == 0x1CE0 && h == 0x598CD1528550A1E3ull;
+                std::fprintf(stderr, "sms-gc: DSP microcode %08x+%x fnv %016llx: %s\n", a, n, (unsigned long long)h,
+                             jaudio ? "JAudio" : "AX");
+                dsp_set_ucode(m, jaudio ? 4 : 3);
                 return;
             }
             m.rom_param = 0;
@@ -1008,6 +1033,57 @@ void dsp_mail_from_cpu(Machine& m, u32 mail) {
             else if (mail == 0xCDD10002u) dsp_set_ucode(m, 1); // MAIL_RESET via ROM
             break;
         }
+    }
+    else if (m.ucode == 4) { // JAudio: a command is a word count (0 = two words, "release halt"), then the words
+        Machine::JAudio& j = m.jaudio;
+        if (j.need == 0 && (mail & 0xFFFF0000u) == 0xCDD10000u) {
+            // __DSPHandler's answers to DSP_FRAME_END / YIELD / DONE: CONTINUE
+            // (0xCDD10003) goes on; NEW_UCODE (0xCDD10001) would switch tasks.
+            if (mail != 0xCDD10003u) m.loud_stop("JAudio: task switch requested (not implemented)", mail);
+            return;
+        }
+        if (j.need == 0) {
+            if (mail > 64) m.loud_stop("JAudio: command word count out of range", mail);
+            j.halt_cmd = mail == 0;
+            j.need = mail ? mail : 2;
+            j.cmd.clear();
+            return;
+        }
+        j.cmd.push_back(mail);
+        if (--j.need) return;
+        ++j.commands;
+        // DSP to CPU: DSP_SYNC with the interrupt, then the JAudio mail the
+        // request callback (syncDSP / DspFinishWork) reads.
+        auto reply = [&](u32 jmail, u64 delay) { m.schedule(EV_DSP_MAIL, m.now + delay, jmail); };
+        if (j.halt_cmd) { // release halt: render the next sub-frame of the sync frame
+            if (!j.frame) return; // before the first sync frame (the audio thread not yet up)
+            ++j.sub_frame;
+            ++j.sub_frames_done;
+            // (no voices mixed yet: the output buffers keep what the game put there)
+            reply(0xF355FF00u, 20000);
+            if (j.sub_frame >= j.sub_frames) j.frame = false;
+            return;
+        }
+        switch (j.cmd[0] >> 24) {
+        case 0x81: // setup: voice count, voice buffer, render tables, ADPCM filters, effects buffer
+            if (j.cmd.size() != 5) m.loud_stop("JAudio: setup with an unexpected length", u32(j.cmd.size()));
+            j.voices = j.cmd[0] & 0xFFFF; j.voice_buf = j.cmd[1]; j.render_tables = j.cmd[2];
+            j.adpcm_filters = j.cmd[3]; j.fx_buf = j.cmd[4];
+            std::fprintf(stderr, "sms-gc: JAudio setup: %u voices at %08x, tables %08x, filters %08x, effects %08x\n",
+                         j.voices, j.voice_buf, j.render_tables, j.adpcm_filters, j.fx_buf);
+            reply(0xF3550000u | (j.cmd[0] >> 16), 2500); // the callback's id: the command's top half
+            break;
+        case 0x82: // sync frame: sub-frames, mixer level, left and right output
+            if (j.cmd.size() != 3) m.loud_stop("JAudio: sync frame with an unexpected length", u32(j.cmd.size()));
+            j.sub_frames = (j.cmd[0] >> 16) & 0xFF; j.mixer_level = j.cmd[0] & 0xFFFF;
+            j.out_left = j.cmd[1]; j.out_right = j.cmd[2];
+            j.sub_frame = 0;
+            j.frame = j.sub_frames != 0;
+            break;
+        default:
+            m.loud_stop("JAudio: unknown command", j.cmd[0]);
+        }
+        return;
     }
     // ucode 0/2 (none/INIT): mails are accepted and dropped; the INIT
     // task-switch sequence is handled when the game uploads tasks there.
@@ -2625,7 +2701,11 @@ void fire_events(Machine& m) {
             card_flush(m);
             break;
         case EV_DSP_MAIL:
-            dsp_push(m, e.arg, true);
+            if (m.ucode == 4 && (e.arg >> 16) == 0xF355u) { // JAudio: DSP_SYNC, then the mail syncDSP reads
+                dsp_push(m, 0xDCD10004u, true);
+                dsp_push(m, u32(e.arg), false);
+            } else
+                dsp_push(m, e.arg, true);
             break;
         case EV_AI_DMA: {
             // One AI-DMA buffer played: AIDINT in DSPCR; the DMA restarts
@@ -3446,6 +3526,9 @@ int main(int argc, char** argv) {
                  (unsigned long long)m.eop.tap_fifo_bytes, (unsigned long long)m.lift_draws,
                  (unsigned long long)m.lift_spills);
     m.eop.close();
+    if (m.ucode == 4)
+        std::fprintf(stderr, "sms-gc: JAudio: %llu commands, %llu sub-frames rendered (no mixing yet)\n",
+                     (unsigned long long)m.jaudio.commands, (unsigned long long)m.jaudio.sub_frames_done);
     std::fprintf(stderr, "sms-gc: stopped after %llu fields (%.2f guest seconds): %s\n",
                  (unsigned long long)m.fields, double(m.now) / double(kCpuHz),
                  m.stop_reason.empty() ? "done" : m.stop_reason.c_str());

@@ -1,4 +1,4 @@
-# Status — 2026-12-18 (intake and skeleton)
+# Status — 2026-12-18 (first boot: the intro film plays; JAudio handshake)
 
 ## Done
 
@@ -20,13 +20,72 @@
 - **Skeleton:** host, scripts and launcher from Beyblade VForce, renamed and
   adapted (one DOL, this disc, controls); `sms-gc` builds.
 
+## The audio DSP protocol (from the CPU side of the CC0 decompilation)
+
+Read in `doldecomp/sms` (CC0): `libs/JSystem/src/dsptask.c`, `dspproc.c`,
+`JAudio/JASystem/JASAudioThread.cpp`, `JASDSPInterface.{hpp,cpp}`. No
+emulator code was read.
+
+- Boot: `DspBoot` adds a prior DSP task whose IRAM image is the `jdsp[]`
+  array linked into the DOL (`sms_jdsp.inc`), init vector 0, resume vector
+  0x10, yield buffer 8 KiB; the init callback waits for one DSP mail.
+- CPU to DSP: a command is a word count (0 means 2), then a DSP interrupt
+  (`DSPAssertInt`), then the words. A command with a callback is
+  acknowledged by the DSP mailing `0xF355_xxxx` where `xxxx` is the
+  command's top 16 bits (`DspFinishWork`).
+- DSP to CPU: every mail carries the prefix `0xF355` in its top half;
+  `0xF355FFxx` asks for the next audio frame (the audio thread runs
+  `DSPBuf::updateDSP`, then `finishDSPFrame`); before the audio thread runs,
+  the CPU answers with "release halt" (a two-word map).
+- Commands: `0x81000000 | channel count` + channel buffer, render tables,
+  ADPCM filter table, effects buffer (setup, acknowledged); `0x82000000 |
+  sub_frames << 16 | mixer level` + left and right PCM output buffers (sync
+  frame).
+- Voices: 64 `DSPBuffer` records of `0x180` bytes, DMA'd to the DSP as-is:
+  enable/done flags, pitch, six sends (bus, target and current volume,
+  delay), an auto-mixer, AFC decoder state, FIR (up to 20 taps) and IIR
+  filters, a distance filter; sample sources: AFC ADPCM (low and high
+  quality), PCM8 / PCM16 in ARAM, PCM16 in main RAM (direct or resampled),
+  and oscillators (square, saw, patterns, constant).
+
+So the host needs a JAudio microcode handler, keyed by the fingerprint of
+`jdsp[]` at upload, beside the AX one: first acknowledging setup and frame
+requests silently (enough to boot), then decoding and mixing the voices.
+
+## First boot (laptop, quick tests, not proof)
+
+- **Lift** (gaming desktop, `scripts/make_core.sh`, Nimbus Lifter `b481a6a`,
+  `-O2`): 13,141 guest functions, 368 compile units, `GMSE01.so` 243 MB,
+  SHA-256 `8706ed28…`.
+- **Boot:** the Dolphin OS starts (kernel of 5 June 2002, 24 MB), the disc
+  reads work, and the game reaches its intro film "Welcome to Isle Delfino",
+  drawn correctly through Eye of Providence 0.1.2 (typed Direct GX). No loud
+  stop in 60 guest seconds.
+- **DSP:** the host tells the JAudio microcode from AX by its fingerprint
+  (`jdsp[]`, 7,392 bytes, FNV-1a-64 `598CD1528550A1E3`) and runs its
+  protocol: setup acknowledged (`F3558100`), sync frames (7 sub-frames,
+  mixer level `0x5000`) and the per-sub-frame handshake (release halt, then
+  `DCD10004` + `F355FF00`); 23,758 sub-frames in 60 guest seconds. No voices
+  are mixed yet: the game is silent.
+- **Idle loop:** `0x80348814` in `SelectThread` (`lwz r0,-22976(r13)`;
+  `cmplwi`; `beq`), checked by the host; 24-31% of guest time skipped.
+- **Speed:** the intro film runs below real speed (overlay: 24.7 FPS of 30,
+  Speed 81%, CPU 97%, GPU 1%). Profile of the CPU thread (perf, 12 s):
+  `__THPDecompressiMCURowNxN` 33%, `__THPHuffDecodeDCTCompY/U/V` 19%, the
+  lifter's out-of-line paired-single helpers (`ps_madd`, `ps_add`, `ps_sub`,
+  `ps_mul`, `psq`) about 30%, `ext_write` (locked-cache writes) 6%. The THP
+  decoder is the first native-kernel candidate of the hybrid core; inlining
+  paired-single operations in the lifter would help every GameCube game.
+
 ## Next
 
-1. Lift on the gaming desktop (`scripts/make_core.sh`, `-O2`).
-2. First boot: find the first host service the core needs and the first
-   loud stop; the DSP mailbox protocol of the EAD microcode.
-3. First picture through EoP, then gameplay; then the recorded route.
+1. Past the intro film to the title and gameplay; the first loud stop there.
+2. JAudio voice mixing (AFC ADPCM, PCM from ARAM and main RAM, sends,
+   auto-mixer) into the sync frame's output buffers.
+3. A recorded route that replays exactly; then profile gameplay and start
+   the hybrid core (THP decode first).
 
 ## Not verified
 
-Everything past intake: no lift, no boot, no picture, no audio.
+Gameplay, audio output, saves, controllers, the launcher path, any FPS
+figure from gameplay.

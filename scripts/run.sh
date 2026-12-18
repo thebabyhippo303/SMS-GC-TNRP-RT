@@ -51,6 +51,9 @@ if [ -z "${EOP_LIB:-}" ]; then
 fi
 [ -n "${EOP_LIB:-}" ] && [ -f "$EOP_LIB" ] || { echo "run: Eye of Providence is required: run scripts/setup.sh or set EOP_LIB" >&2; exit 1; }
 
+# --idle: the SDK idle loop in SelectThread (lwz r0,-22976(r13); cmplwi; beq),
+# checked by the host against the code before it is used.
 exec "$HOST" --core "$CORE" \
+  --idle 0x80348814:-22976 \
   --disc "$DISC" --eop "$EOP_LIB" \
   --eop-dir "$WORK/eop" --save-dir "$WORK/saves" "$@"
