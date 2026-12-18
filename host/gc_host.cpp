@@ -2088,8 +2088,13 @@ void mmio_write16(Machine& m, u32 addr, u16 v) {
             const u32 count = m.ar_cnt & 0x7FFFFFFFu;
             const bool to_aram = (m.ar_cnt & 0x80000000u) == 0;
             uint8_t* main_ptr = m.ram_ptr(m.ar_mm, count);
-            const u32 a = m.ar_ar & (u32(m.aram.size()) - 1);
-            if (main_ptr && a + count <= m.aram.size()) {
+            // ARAM addresses past the 16 MiB on the board go to the expansion port, where nothing is plugged in: writes
+            // are dropped and reads give zeros (as the reference). Wrapping them into ARAM made the SDK's size probe
+            // (__ARChecksize) find a 4 MiB expansion: the game then believed in 20 MiB of ARAM.
+            const u32 a = m.ar_ar & 0x03FFFFE0u;
+            if (main_ptr && a >= m.aram.size()) {
+                if (!to_aram) std::memset(main_ptr, 0, count);
+            } else if (main_ptr && a + count <= m.aram.size()) {
                 if (to_aram) std::memcpy(m.aram.data() + a, main_ptr, count);
                 else std::memcpy(main_ptr, m.aram.data() + a, count);
             } else {
@@ -3798,5 +3803,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "sms-gc: stopped after %llu fields (%.2f guest seconds): %s\n",
                  (unsigned long long)m.fields, double(m.now) / double(kCpuHz),
                  m.stop_reason.empty() ? "done" : m.stop_reason.c_str());
+    if (const char* dump = BENV("SMS_DUMP_RAM")) { // diagnostics: guest RAM at an ordinary stop too (frame limit, window closed)
+        if (FILE* f = std::fopen(dump, "wb")) {
+            std::fwrite(m.ram, 1, kRamSize, f);
+            std::fclose(f);
+        }
+    }
     return 0;
 }
