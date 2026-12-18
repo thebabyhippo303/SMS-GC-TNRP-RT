@@ -17,7 +17,7 @@ Everything in this repository is GPL-3.0-only unless a file says otherwise.
 ## Tools and components used, not bundled
 
 - **Nimbus Lifter** (same owner), https://github.com/thebabyhippo303/Nimbus-Lifter,
-  pinned in `scripts/make_core.sh` (`b481a6a2ebf35b8caa77c011d58ef439ba03f249`).
+  pinned in `scripts/make_core.sh` (`c88fc7143bd231727871bfa7aaf6c026b3c6cd3a`).
 - **Eye of Providence** 0.1.2 Linux release (same owner),
   https://github.com/thebabyhippo303/eye-of-providence/releases/tag/v0.1.2,
   pinned by SHA-256 in `scripts/build_eop.sh`.

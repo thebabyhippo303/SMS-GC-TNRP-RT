@@ -21,7 +21,7 @@
 # (result.json records the digests).
 set -euo pipefail
 
-KIT_COMMIT=b481a6a2ebf35b8caa77c011d58ef439ba03f249
+KIT_COMMIT=c88fc7143bd231727871bfa7aaf6c026b3c6cd3a
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${SMS_WORK:-$(dirname "$REPO_ROOT")/work}"
 DISC="${1:?usage: make_core.sh /path/to/game.iso}"
