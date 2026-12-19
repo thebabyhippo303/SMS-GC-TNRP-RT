@@ -243,7 +243,7 @@ and runs the smoke test.
 | `scripts/smsdisc.py` | Disc check, archive import, banner |
 | `scripts/make_ipl_font.py` | The IPL ROM font from DejaVu Sans (`host/ipl_font_ansi.inc`) |
 | `scripts/gate.sh` · `tests/smoke.sh` | Source gate · headless smoke run |
-| `third_party/hashi/` | Vendored Hashi components (MIT): `gc-dev` and `gc-cheats` |
+| `third_party/hashi/` | Vendored Hashi components (GPL-3.0): `gc-dev` and `gc-cheats` |
 | `docs/STATUS.md` · `docs/JAUDIO-DSP.md` | What is verified and open · reading notes on the game's DSP microcode |
 
 ## Timeline
@@ -309,8 +309,8 @@ released; this port pins the release by SHA-256 in `scripts/build_eop.sh`
 ## License and provenance
 
 The host, scripts, launcher and documents are **GPL-3.0-only** (`LICENSE`).
-The vendored Hashi components keep their MIT notice
-(`third_party/hashi/LICENSE-MIT.txt`); the IPL font is drawn from DejaVu Sans
+The vendored Hashi components are GPL-3.0, as upstream Hashi now is
+(`third_party/hashi/LICENSE`); the IPL font is drawn from DejaVu Sans
 (`third_party/fonts/DejaVu-LICENSE`). Nimbus Lifter (pinned Kit 07 commit),
 Eye of Providence (0.1.5 release) and the game disc are not bundled and stay
 under their own terms. The JAudio handling was written from the CPU side of

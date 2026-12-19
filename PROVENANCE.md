@@ -94,7 +94,7 @@ patched copy: each change was made in the renderer's own repository.
 ## Borrowed components (copied with the Beyblade files, notices preserved)
 
 - **Hashi `gc-dev`** and **`gc-cheats`** (`third_party/hashi/components/`):
-  MIT, `third_party/hashi/LICENSE-MIT.txt`. Origin and revisions: the
+  GPL-3.0, `third_party/hashi/LICENSE`. Origin and revisions: the
   Beyblade port's `PROVENANCE.md`.
 - **DejaVu Sans** glyphs for the IPL ROM font (`scripts/make_ipl_font.py` ->
   `host/ipl_font_ansi.inc`); license in `third_party/fonts/DejaVu-LICENSE`.
@@ -133,3 +133,11 @@ itself before relying on them: the scheduler's idle loop near `0x80348814`
 (checked: `SelectThread`, used by `--idle`), a widescreen patch and a 60 FPS
 code (not used). No code from SunPad, ModernGekko, RecompCore, DolRecomp or
 Dolphin is used.
+
+## Hashi
+
+`third_party/hashi` holds Hashi components (`gc-dev`: memory card, DTK, SRAM;
+`gc-cheats`). Upstream, https://github.com/thebabyhippo303/hashi-lib, is now
+licensed GPL-3.0 (its `LICENSE` at `5759a7031c9cbeef36b8af0333ca1bca4ca06981`,
+copied to `third_party/hashi/LICENSE`); its source files still carry the MIT SPDX
+header they had, as the copies here do.
