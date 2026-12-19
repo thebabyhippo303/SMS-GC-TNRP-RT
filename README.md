@@ -286,7 +286,7 @@ two entries are from the Eye of Providence release and the live test.
 
 Eye of Providence is changed in its own repository, tested there and
 released; this port pins the release by SHA-256 in `scripts/build_eop.sh`
-(**0.1.5**, tag commit `2da1430`).
+(**0.1.6**, tag commit `d5b8fdf`). 0.1.6's one change, a texture copy sampled through a larger descriptor placed at its top-left, was made for the Budokai shadows; this game was not re-run on 0.1.6.
 
 - **0.1.3** (EoP commit `7607433`, for this game): `sagas_gx_efb_peek_z`,
   `GXPeekZ` for hosts with no FIFO path. Sunshine reads the depth under the
