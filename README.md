@@ -54,7 +54,7 @@ sudo apt-get install build-essential git cmake ninja-build clang-20 python3 pyth
 ## Quick start
 
 ```sh
-# 1. Once: download Eye of Providence 0.1.4 (checksum pinned), build the host,
+# 1. Once: download Eye of Providence 0.1.5 (checksum pinned), build the host,
 #    unpack and check your disc, lift and compile the game (all into ../work).
 scripts/setup.sh "/path/to/your/Super Mario Sunshine disc or archive"
 
@@ -283,7 +283,7 @@ two entries are from the Eye of Providence release and the live test.
 
 Eye of Providence is changed in its own repository, tested there and
 released; this port pins the release by SHA-256 in `scripts/build_eop.sh`
-(**0.1.4**, tag commit `c0dd6c3`).
+(**0.1.5**, tag commit `2da1430`).
 
 - **0.1.3** (EoP commit `7607433`, for this game): `sagas_gx_efb_peek_z`,
   `GXPeekZ` for hosts with no FIFO path. Sunshine reads the depth under the
@@ -298,6 +298,10 @@ released; this port pins the release by SHA-256 in `scripts/build_eop.sh`
   Moon's village field. It was reverted on EoP's main branch as `2ed54ae` and
   is not in 0.1.4. The first showing of the file-select fix was on a local
   build whose HEAD contained it.
+- **0.1.5** (tag commit `2da1430`): the CPU-written XFB (`49ef132`,
+  `1824c61`, `2da1430`), made for the Dino Thunder, Finding Nemo and Cars
+  movies, not for this port. This game's boot was checked on 0.1.5 off
+  screen (2,185 frames, no flashed frame); the play above was on 0.1.4.
 
 ## License and provenance
 
@@ -305,7 +309,7 @@ The host, scripts, launcher and documents are **GPL-3.0-only** (`LICENSE`).
 The vendored Hashi components keep their MIT notice
 (`third_party/hashi/LICENSE-MIT.txt`); the IPL font is drawn from DejaVu Sans
 (`third_party/fonts/DejaVu-LICENSE`). Nimbus Lifter (pinned Kit 07 commit),
-Eye of Providence (0.1.4 release) and the game disc are not bundled and stay
+Eye of Providence (0.1.5 release) and the game disc are not bundled and stay
 under their own terms. The JAudio handling was written from the CPU side of
 the CC0 Super Mario Sunshine decompilation and our own reading of the game's
 DSP program; no emulator code is used. Exact revisions, digests and borrowed
