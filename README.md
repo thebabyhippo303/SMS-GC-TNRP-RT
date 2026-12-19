@@ -57,7 +57,7 @@ sudo apt-get install build-essential git cmake ninja-build clang-20 python3 pyth
 ## Quick start
 
 ```sh
-# 1. Once: download Eye of Providence 0.1.5 (checksum pinned), build the host,
+# 1. Once: download Eye of Providence 0.1.6 (checksum pinned), build the host,
 #    unpack and check your disc, lift and compile the game (all into ../work).
 scripts/setup.sh "/path/to/your/Super Mario Sunshine disc or archive"
 
@@ -312,7 +312,7 @@ The host, scripts, launcher and documents are **GPL-3.0-only** (`LICENSE`).
 The vendored Hashi components are GPL-3.0, as upstream Hashi now is
 (`third_party/hashi/LICENSE`); the IPL font is drawn from DejaVu Sans
 (`third_party/fonts/DejaVu-LICENSE`). Nimbus Lifter (pinned Kit 07 commit),
-Eye of Providence (0.1.5 release) and the game disc are not bundled and stay
+Eye of Providence (0.1.6 release) and the game disc are not bundled and stay
 under their own terms. The JAudio handling was written from the CPU side of
 the CC0 Super Mario Sunshine decompilation and our own reading of the game's
 DSP program; no emulator code is used. Exact revisions, digests and borrowed
