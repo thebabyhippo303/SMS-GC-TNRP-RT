@@ -126,7 +126,8 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
   so its spot attenuation is 0/0. The NaN survived the multiply by its zero
   colour and the integer conversion wiped the lit colour to black. Fixed in Eye
   of Providence `b6b670d` (NaN attenuation is 0, as on hardware); the blocks
-  show A, B and C (`docs/screenshots/file-select-blocks.png`).
+  show A, B and C. (`docs/screenshots/file-select-blocks.png` now shows the
+  same screen on the 0.1.4 release; see below.)
 - Ruled out on the way (renderer probes): the textures (decoded as on the
   disc, `gcarc.py tex` and `GC_TEX_DUMP`), texcoords, normals, fog, mipmaps,
   the block shadows' destination-alpha passes and constant destination alpha.
@@ -138,6 +139,33 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
   and orange streaks across the runway are Shadow Mario's goop: the reference
   (mirror `tools/gc-reference/dolphin_frames.sh`, title to the arrival) draws
   the same, and Eye of Providence 0.1.3 does too.
+
+## Eye of Providence 0.1.4 and the launcher path (2026-12-18, laptop, computer use)
+
+- Eye of Providence 0.1.4 was released at 19:04 CST (GitHub pre-release,
+  tag commit `c0dd6c3daf0f74c8ac731071de3ef3f93c670fcd`, tarball SHA-256
+  `6c8d4ec6…44d8`). It is 0.1.3 plus `8d5b4ef`, `09f3cde` (TMEM preloads,
+  Harvest Moon's font) and `b6b670d` (the 0/0 light attenuation, this
+  game's file-select blocks). `ffd4dc9` is not in it (reverted on EoP main
+  as `2ed54ae`). EoP: 69/69 tests; trial scene pixel-identical to 0.1.3.
+- `scripts/build_eop.sh` pins 0.1.4. `scripts/gate.sh` now looks for
+  `GMSE01.so` instead of Beyblade's `19B532.so` (left over from the copy).
+- 19:09-19:15, through the launcher on the SUNSHINE Agent OS desktop, on
+  stream: the launcher showed "Eye of Providence 0.1.4 (release)" ready; PLAY
+  started `sms-gc` as its child with the 0.1.4 library. Seen: the renderer's
+  first-launch screen (it measures vertex decoding once per new renderer
+  version), the intro film, the title, the file select with the A/B/C blocks
+  lit (black boxes on 0.1.3), the sea still white, file A starting a new game
+  (the save file was already on the card), the opening films (not skippable
+  on a new file), the plane scene with Peach, Peach's dialogue on Delfino
+  Airstrip, then Mario in control with the HUD (Shines, coins, lives),
+  walking and jumping.
+- Input: on the file select and in films, 45 ms key taps were missed; 250 ms
+  holds worked (keyboard input through the renderer).
+- Pictures from this run: `docs/screenshots/file-select-blocks.png`
+  (replaced), `plane.png`, `airstrip-peach.png`, `airstrip-control.png`,
+  `airstrip-jump.png`; `launcher.png` is the 0.1.4 launcher.
+- Performance was not measured on 0.1.4.
 
 ## Next
 
@@ -177,5 +205,5 @@ current host and core, Eye of Providence 0.1.2, renderer at 1×:
 
 ## Not verified
 
-Audio against a real GameCube, gameplay beyond the airstrip, saves, controllers, the launcher path, any FPS
-figure from gameplay.
+Audio against a real GameCube, gameplay beyond the airstrip, saves, controllers, any FPS figure from
+gameplay. (The launcher path was played on 0.1.4; see above.)
